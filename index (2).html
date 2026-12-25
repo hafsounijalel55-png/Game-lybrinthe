@@ -1,0 +1,184 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Hedge Maze: 10 Levels</title>
+<meta name="claude:search" content="A labyrinth game with ten mazes that grow larger. Swipe, tap arrows or use the keyboard to guide a firefly to the lantern, collect seeds and beat your best score. Night garden look.">
+<style>
+:root{box-sizing:border-box;color-scheme:dark;--bg:#10261f;--path:#183a2e;--hedge:#7fbf7a;--glow:#ffd45c;--goal:#ff8f6b;--ink:#eef6e9;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+*{box-sizing:border-box;margin:0}
+body{background:var(--bg);color:var(--ink);font:16px/1.4 system-ui,sans-serif;text-align:center;padding:12px;user-select:none}
+main{max-width:460px;margin:auto}
+h1{font:700 1.7rem Georgia,serif;margin-bottom:8px}
+#levels{display:grid;grid-template-columns:repeat(10,1fr);gap:4px}
+button{font:inherit;color:var(--ink);background:var(--path);border:1px solid var(--hedge);border-radius:8px;cursor:pointer;min-height:34px}
+button:disabled{opacity:.35;cursor:default}
+button.on{background:var(--glow);color:#10261f;font-weight:700}
+button:focus-visible{outline:3px solid var(--glow)}
+#hud{display:flex;justify-content:space-between;margin:10px 2px;font-variant-numeric:tabular-nums}
+#wrap{position:relative}
+canvas{width:100%;max-width:min(100%,62vh);aspect-ratio:1;touch-action:none;display:block;margin:auto}
+#win{position:absolute;inset:0;background:#10261fee;display:flex;flex-direction:column;justify-content:center;align-items:center;gap:10px;border-radius:12px}
+#win[hidden]{display:none}
+#win button{padding:8px 22px}
+#pad{display:grid;grid-template-columns:repeat(3,64px);gap:6px;justify-content:center;margin-top:10px}
+#pad button{min-height:48px;font-size:1.3rem}
+</style>
+</head>
+<body>
+<main>
+<h1>Hedge Maze</h1>
+<div id="levels"></div>
+<div id="hud"><span id="t"></span><span id="m"></span><span id="s"></span><span id="b"></span></div>
+<div id="wrap">
+<canvas id="c" width="800" height="800" aria-label="Maze"></canvas>
+<div id="win" hidden><h1 id="wt"></h1><p id="wp"></p><button id="next"></button><button id="again">Play again</button></div>
+</div>
+<div id="pad">
+<span></span><button data-d="0" aria-label="Up">▲</button><span></span>
+<button data-d="3" aria-label="Left">◀</button><button data-d="2" aria-label="Down">▼</button><button data-d="1" aria-label="Right">▶</button>
+</div>
+</main>
+<!-- SDK YouTube Playables : doit rester avant le code du jeu -->
+<script src="https://www.youtube.com/game_api/v1"></script>
+<script>
+const $=id=>document.getElementById(id),x2=$('c').getContext('2d');
+const D=[[0,-1],[1,0],[0,1],[-1,0]];
+let save={open:1,best:[]};
+const yt=typeof ytgame!=='undefined'&&ytgame.IN_PLAYABLES_ENV?ytgame:null;
+let ready=false,paused=false,canSave=false,pausedAt=0;
+async function load(){
+  try{
+    const txt=yt?await yt.game.loadData():localStorage.getItem('hedge-maze');
+    if(txt){const d=JSON.parse(txt);if(d&&Array.isArray(d.best))save=d}
+    canSave=true;
+  }catch(e){} // en cas d'échec, ne pas écraser la sauvegarde
+}
+async function persist(){
+  if(!canSave)return;
+  try{
+    const txt=JSON.stringify(save);
+    if(yt)await yt.game.saveData(txt);else localStorage.setItem('hedge-maze',txt);
+  }catch(e){}
+}
+let lv=0,n,g,p,seeds,moves,got,start,done,secs;
+
+function build(i){
+  lv=i;n=7+i*2;done=false;start=0;secs=0;moves=0;got=0;p={x:0,y:0};
+  g=[...Array(n*n)].map(()=>({w:[1,1,1,1],v:0}));
+  const st=[[0,0]];g[0].v=1;
+  while(st.length){
+    const [x,y]=st[st.length-1];
+    const o=D.map(([a,b],d)=>[x+a,y+b,d]).filter(([a,b])=>a>=0&&b>=0&&a<n&&b<n&&!g[b*n+a].v);
+    if(!o.length){st.pop();continue}
+    const [a,b,d]=o[Math.random()*o.length|0];
+    g[y*n+x].w[d]=0;g[b*n+a].w[(d+2)%4]=0;g[b*n+a].v=1;st.push([a,b]);
+  }
+  seeds=new Set();
+  while(seeds.size<3+(i>>1)){const k=1+(Math.random()*(n*n-2)|0);seeds.add(k)}
+  $('win').hidden=true;menu();draw();hud();
+}
+function menu(){
+  $('levels').innerHTML='';
+  for(let i=0;i<10;i++){
+    const b=document.createElement('button');
+    b.textContent=i+1;b.disabled=i>=save.open;if(i==lv)b.className='on';
+    b.onclick=()=>build(i);$('levels').append(b);
+  }
+}
+const score=()=>Math.max(100,(lv+1)*1000+got*250-secs*5-moves*2);
+function hud(){
+  $('t').textContent='Time '+secs+'s';$('m').textContent='Moves '+moves;
+  $('s').textContent='Seeds '+got;$('b').textContent='Best '+(save.best[lv]||0);
+}
+function draw(){
+  const s=784/n;
+  x2.setTransform(1,0,0,1,0,0);x2.fillStyle='#183a2e';x2.fillRect(0,0,800,800);x2.translate(8,8);
+  x2.strokeStyle='#7fbf7a';x2.lineWidth=Math.max(5,s/8);x2.lineCap='round';x2.beginPath();
+  g.forEach((c,k)=>{
+    const x=(k%n)*s,y=(k/n|0)*s;
+    [[x,y,x+s,y],[x+s,y,x+s,y+s],[x,y+s,x+s,y+s],[x,y,x,y+s]].forEach((l,d)=>{
+      if(c.w[d]){x2.moveTo(l[0],l[1]);x2.lineTo(l[2],l[3])}
+    });
+  });
+  x2.stroke();
+  const dot=(cx,cy,r,col,gl)=>{x2.shadowBlur=gl;x2.shadowColor=col;x2.fillStyle=col;x2.beginPath();x2.arc((cx+.5)*s,(cy+.5)*s,r*s,0,7);x2.fill();x2.shadowBlur=0};
+  seeds.forEach(k=>dot(k%n,k/n|0,.14,'#eef6e9',8));
+  dot(n-1,n-1,.32,'#ff8f6b',25);
+  dot(p.x,p.y,.28,'#ffd45c',30);
+}
+// Sons synthétisés (aucun fichier audio)
+let ac,audioOn=yt?yt.system.isAudioEnabled():true;
+function unlock(){
+  try{
+    ac=ac||new (window.AudioContext||window.webkitAudioContext)();
+    if(ac.state!=='running'&&!paused)ac.resume();
+  }catch(e){}
+}
+['pointerdown','pointerup','keydown'].forEach(n=>addEventListener(n,unlock,true));
+function tone(freq,len,vol=.15,delay=0,type='sine'){
+  if(!ac||!audioOn||paused)return;
+  const t=ac.currentTime+delay,o=ac.createOscillator(),v=ac.createGain();
+  o.type=type;o.frequency.value=freq;
+  v.gain.setValueAtTime(vol,t);v.gain.exponentialRampToValueAtTime(.001,t+len);
+  o.connect(v);v.connect(ac.destination);o.start(t);o.stop(t+len);
+}
+if(yt)yt.system.onAudioEnabledChange(on=>{audioOn=on;if(ac)on&&!paused?ac.resume():ac.suspend()});
+function move(d){
+  if(!ready||paused||done)return;
+  unlock();
+  if(g[p.y*n+p.x].w[d]){tone(110,.08,.12,0,'triangle');return}
+  if(!start)start=Date.now();
+  p.x+=D[d][0];p.y+=D[d][1];moves++;
+  if(seeds.delete(p.y*n+p.x)){got++;tone(880,.12);tone(1320,.18,.15,.08)}
+  else tone(330,.05,.06);
+  if(p.x==n-1&&p.y==n-1)win();
+  draw();hud();
+}
+function win(){
+  [523,659,784,1047].forEach((f,i)=>tone(f,.25,.18,i*.12));
+  done=true;secs=(Date.now()-start)/1000|0;
+  const sc=score(),record=sc>(save.best[lv]||0);
+  if(record)save.best[lv]=sc;
+  save.open=Math.max(save.open,Math.min(10,lv+2));
+  persist();
+  const total=save.best.reduce((a,b)=>a+(b||0),0);
+  if(yt)Promise.resolve(yt.engagement.sendScore({value:total})).catch(()=>{});
+  $('wt').textContent=lv==9?'You finished all 10!':'Level '+(lv+1)+' complete';
+  $('wp').textContent='Score '+sc+(record?' (new best)':'')+'. Total of best scores: '+total;
+  $('next').textContent=lv==9?'Start over':'Next level';
+  $('win').hidden=false;menu();
+}
+$('next').onclick=()=>build((lv+1)%10);
+$('again').onclick=()=>build(lv);
+document.querySelectorAll('[data-d]').forEach(b=>b.onclick=()=>move(+b.dataset.d));
+addEventListener('keydown',e=>{
+  const d={ArrowUp:0,ArrowRight:1,ArrowDown:2,ArrowLeft:3}[e.key];
+  if(d!==undefined){e.preventDefault();move(d)}
+});
+let a;
+$('c').onpointerdown=e=>{a=[e.clientX,e.clientY];$('c').setPointerCapture(e.pointerId)};
+$('c').onpointermove=e=>{
+  if(!a)return;
+  const x=e.clientX-a[0],y=e.clientY-a[1];
+  if(Math.max(Math.abs(x),Math.abs(y))<22)return;
+  move(Math.abs(x)>Math.abs(y)?(x>0?1:3):(y>0?2:0));
+  a=[e.clientX,e.clientY];
+};
+$('c').onpointerup=$('c').onpointercancel=()=>a=null;
+setInterval(()=>{if(start&&!done&&!paused){secs=(Date.now()-start)/1000|0;hud()}},500);
+if(yt){
+  yt.system.onPause(()=>{if(paused)return;paused=true;pausedAt=Date.now();if(ac)ac.suspend();persist()});
+  yt.system.onResume(()=>{if(!paused)return;paused=false;if(ac&&audioOn)ac.resume();if(start)start+=Date.now()-pausedAt});
+}
+build(0);
+if(yt)yt.game.firstFrameReady();
+load().then(()=>{
+  build(Math.max(1,Math.min(save.open,10))-1);
+  ready=true;
+  if(yt)yt.game.gameReady();
+});
+</script>
+</body>
+</html>
